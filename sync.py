@@ -132,13 +132,16 @@ def norm(s):
 
 
 def core(title):
-    return re.sub(r"[\(\[]\s*(feat|ft|with|из|from|prod)\b.*?[\)\]]", "", title, flags=re.I).strip()
+    """Без соавторов, пометок «из фильма» и «Originally Performed by»."""
+    t = re.sub(r"\s+-\s+(from|из)\s+.*$", "", title, flags=re.I)
+    t = re.sub(r"[;,]?\s*originally performed by[^)\]]*", "", t, flags=re.I)
+    return re.sub(r"[\(\[]\s*((feat|ft|with|из|from|prod)\b.*?)?[\)\]]", "", t, flags=re.I).strip() or title
 
 
 def base(title):
     """Без приставки «Тень 6.» и пояснений в скобках."""
     t = re.sub(r"^\w+(\s+\d+)?\.\s+", "", title)
-    t = re.sub(r"\s+-\s+(live|bonus|remaster\w*)\b.*$", "", t, flags=re.I)
+    t = re.sub(r"\s+-\s+((\d{4}\s+)?remaster\w*|live|bonus|single version|radio edit)\b.*$", "", t, flags=re.I)
     return re.sub(r"\s*[\(\[].*?[\)\]]", "", t).strip() or title
 
 
@@ -152,6 +155,10 @@ VERSION = {"remix", "live", "instrumental", "acoustic", "remiks", "karaoke", "mi
            "sped", "slowed", "akustika", "kontsert", "koncert"}
 
 
+# имена, которые в Spotify переведены, а не записаны транслитом
+ALIAS = {"dolphin": "Дельфин", "boombox": "Бумбокс"}
+
+
 def score(src, t):
     title = f"{t.title} ({t.version})" if t.version else t.title
     a, b = core(src["title"]), core(title)
@@ -159,6 +166,7 @@ def score(src, t):
     if set(norm(src["title"]).split()) & VERSION != set(norm(title).split()) & VERSION:
         ts -= 0.35
     mine = [x for x in re.split(r",\s*", src["artists"]) if x]
+    mine += [ALIAS[x.lower()] for x in mine if x.lower() in ALIAS]
     theirs = [x.name for x in t.artists or [] if x.name]
     art = max((ratio(x, y) for x in mine for y in theirs), default=0)
     diff = abs((t.duration_ms or 0) - src["ms"]) / 1000

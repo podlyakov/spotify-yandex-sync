@@ -57,6 +57,25 @@ class Match(unittest.TestCase):
         self.assertIsNone(self.find("Korol i Shut", "Валет и дама - Live", 188,
                                     [track(1, "Король и Шут", "Валет и дама", 211)]))
 
+    def test_soundtrack_suffix(self):
+        self.assertEqual(self.find("Daft Punk", 'End of Line - From "TRON: Legacy"/Score', 156, [
+            track(1, "Daft Punk", "End Of Line", 156, "из фильма «ТРОН: Наследие»")]), 1)
+
+    def test_originally_performed_by(self):
+        self.assertEqual(self.find("Remix Hits", "Fun - Instrumental Version", 203, [
+            track(1, "Remix Hits", "Fun", 203, "Instrumental Version; Originally Performed by Pitbull feat. Chris Brown")]), 1)
+
+    def test_translated_artist(self):
+        self.assertEqual(self.find("Dolphin", "Я люблю людей", 213, [track(1, "Дельфин", "Я люблю людей", 213)]), 1)
+
+    def test_tribute_rejected(self):
+        self.assertIsNone(self.find("Sia", "The Greatest", 198, [track(1, "Andres Espinosa", "The Greatest", 198, "Sia Tribute")]))
+
+    def test_remaster_and_soundtrack(self):
+        self.assertEqual(self.find("ZZ Top", "Tush - 2006 Remaster", 137, [track(1, "ZZ Top", "Tush", 133, "Remastered 2006")]), 1)
+        self.assertEqual(self.find("Halsey", "Could Have Been Me - From Sing 2", 148, [
+            track(1, "Halsey", "Could Have Been Me", 148, "From Sing 2")]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
