@@ -1,0 +1,6 @@
+example.com {
+	handle /spotify/* {
+		reverse_proxy 127.0.0.1:8091
+	}
+	respond 404
+}

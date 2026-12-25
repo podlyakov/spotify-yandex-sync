@@ -1,0 +1,10 @@
+playlists.json
+*.env
+token.json
+state.json
+spotify*.json
+code.json
+auth-page.json
+venv/
+__pycache__/
+*.pyc

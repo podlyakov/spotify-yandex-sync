@@ -1,0 +1,19 @@
+[Unit]
+Description=Spotify to Yandex Music playlist sync
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/var/lib/playlist-sync/token.json
+
+[Service]
+Type=oneshot
+User=playlist-sync
+StateDirectory=playlist-sync
+StateDirectoryMode=0700
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/playlist-sync/venv/bin/python -u /opt/playlist-sync/sync.py sync
+TimeoutStartSec=6h
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+MemoryMax=300M

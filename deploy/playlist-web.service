@@ -1,0 +1,20 @@
+[Unit]
+Description=Spotify to Yandex Music authorization page
+Wants=network-online.target
+After=network-online.target
+OnSuccess=playlist-sync.service
+
+[Service]
+Type=exec
+User=playlist-sync
+StateDirectory=playlist-sync
+StateDirectoryMode=0700
+EnvironmentFile=/etc/playlist-sync.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/playlist-sync/venv/bin/python -u /opt/playlist-sync/web.py
+RuntimeMaxSec=86400
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+MemoryMax=300M
