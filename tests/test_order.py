@@ -12,7 +12,7 @@ class Playlist:
         self.ids, self.revision = list(ids), 1
 
     def users_playlists(self, kind):
-        return NS(revision=self.revision, tracks=[NS(id=x, album_id=1) for x in self.ids])
+        return NS(revision=self.revision, tracks=[NS(id=x, album_id=None, track=NS(albums=[NS(id=1)])) for x in self.ids])
 
     def users_playlists_change(self, kind, diff, revision):
         assert revision == self.revision
@@ -21,6 +21,7 @@ class Playlist:
         for i in range(len(self.ids) + 1):
             for o in ops:
                 if o.get("at") == i:
+                    assert all(t["albumId"] for t in o["tracks"])
                     out += [t["id"] for t in o["tracks"]]
             if i < len(self.ids) and not any("from" in o and o["from"] <= i < o["to"] for o in ops):
                 out.append(self.ids[i])

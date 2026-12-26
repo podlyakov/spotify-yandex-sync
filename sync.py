@@ -315,7 +315,7 @@ def reorder(client, pid):
         at = place(order, [None if x in waiting else x for x in ids], pos[y])
         x = pl.tracks[old]
         if at not in (old, old + 1):
-            diff = Difference().add_insert(at, {"id": x.id, "album_id": x.album_id}).add_delete(old, old + 1)
+            diff = Difference().add_insert(at, {"id": x.id, "album_id": x.album_id or x.track.albums[0].id}).add_delete(old, old + 1)
             client.users_playlists_change(st["kind"], diff.to_json(), pl.revision)
             time.sleep(1)
             pl = retry(lambda: client.users_playlists(st["kind"]))
