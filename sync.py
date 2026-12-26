@@ -4,10 +4,12 @@
 login  - вход в Яндекс по коду, затем первая синхронизация
 sync   - перенести новые треки (по умолчанию)
 check  - показать, что найдётся в Яндексе (ничего не меняет)
+order ID - расставить уже перенесённые треки плейлиста в порядке Spotify
 """
 import base64, difflib, fcntl, json, os, re, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 from yandex_music import Client
+from yandex_music.utils.difference import Difference
 
 STATE = Path(os.environ.get("STATE_DIRECTORY", "/var/lib/playlist-sync"))
 CONFIG = Path(os.environ.get("PLAYLISTS", Path(__file__).with_name("playlists.json")))
@@ -241,19 +243,86 @@ def check(client):
                   + (f"{label(t)} [{(t.duration_ms - s['ms']) / 1000:+.0f}s]" if t else "-"))
 
 
-def insert(client, kind, pl, t, top=False):
+def track_ids(pl):
+    return [str(x.id) for x in pl.tracks or []]
+
+
+def place(order, ids, i):
+    """Куда поставить i-й трек Spotify: сразу за ближайшим соседом сверху, иначе перед соседом снизу.
+
+    order - треки плейлиста Яндекса, ids - их же номера в порядке Spotify (None, если трек не найден).
+    """
+    for y in reversed(ids[:i]):
+        if y in order:
+            return order.index(y) + 1
+    for y in ids[i + 1:]:
+        if y in order:
+            return order.index(y)
+    return len(order)
+
+
+def insert(client, kind, pl, t, order, ids, i):
     """После обрыва перечитывает плейлист: трек мог уже добавиться."""
-    for i in range(5):
+    for n in range(5):
         try:
-            return client.users_playlists_insert_track(kind, t.id, t.albums[0].id,
-                                                       at=0 if top else pl.track_count, revision=pl.revision)
+            at = place(order, ids, i)
+            pl = client.users_playlists_insert_track(kind, t.id, t.albums[0].id, at=at, revision=pl.revision)
+            order.insert(at, str(t.id))
+            return pl
         except Exception:
-            if i == 4:
+            if n == 4:
                 raise
-            time.sleep(3 * 2 ** i)
+            time.sleep(3 * 2 ** n)
             pl = retry(lambda: client.users_playlists(kind))
-            if str(t.id) in {str(x.id) for x in pl.tracks or []}:
+            order[:] = track_ids(pl)
+            if str(t.id) in order:
                 return pl
+
+
+def misplaced(order, ids):
+    """Наименьший набор треков, которые надо переставить, чтобы порядок совпал с ids."""
+    pos = {}
+    for i, y in enumerate(ids):
+        if y is not None:
+            pos.setdefault(y, i)
+    seq = [y for y in order if y in pos]
+    best, prev = [1] * len(seq), [-1] * len(seq)
+    for i in range(len(seq)):
+        for j in range(i):
+            if pos[seq[j]] < pos[seq[i]] and best[j] + 1 > best[i]:
+                best[i], prev[i] = best[j] + 1, j
+    keep, i = set(), max(range(len(seq)), key=best.__getitem__, default=-1)
+    while i >= 0:
+        keep.add(seq[i])
+        i = prev[i]
+    return sorted((y for y in seq if y not in keep), key=pos.get), pos
+
+
+def reorder(client, pid):
+    """Каждая перестановка - один запрос «вставить и убрать», поэтому трек не теряется при обрыве."""
+    st = load(DB, {})[pid]
+    name, tracks = spotify(pid)
+    ids = [st["done"].get(s["uri"], {}).get("yandex") for s in tracks]
+    pl = retry(lambda: client.users_playlists(st["kind"]))
+    start = track_ids(pl)
+    if len(set(start)) != len(start):
+        sys.exit("в плейлисте Яндекса есть повторы, порядок не меняю")
+    moves, pos = misplaced(start, ids)
+    for n, y in enumerate(moves):
+        order, waiting = track_ids(pl), set(moves[n:])
+        old = order.index(y)
+        # соседей, которые сами ещё не на месте, пропускаем
+        at = place(order, [None if x in waiting else x for x in ids], pos[y])
+        x = pl.tracks[old]
+        if at not in (old, old + 1):
+            diff = Difference().add_insert(at, {"id": x.id, "album_id": x.album_id}).add_delete(old, old + 1)
+            client.users_playlists_change(st["kind"], diff.to_json(), pl.revision)
+            time.sleep(1)
+            pl = retry(lambda: client.users_playlists(st["kind"]))
+        if sorted(track_ids(pl)) != sorted(start):
+            sys.exit("состав плейлиста изменился, остановился")
+    left = len(misplaced(track_ids(pl), ids)[0])
+    print(f"{name}: переставлено {len(moves)}, не на месте {left}, всего {len(start)}")
 
 
 def sync(client):
@@ -270,7 +339,6 @@ def sync(client):
 
 def sync_one(client, db, pid):
     name, tracks = spotify(pid)
-    top = pid == "liked"  # новые любимые треки сверху, как в Spotify
     if len(tracks) == EMBED_LIMIT:
         print(f"ВНИМАНИЕ: {name}: видны только первые {EMBED_LIMIT} треков, остальные не переносятся")
     st = db.setdefault(pid, {"kind": None, "done": {}, "missing": {}})
@@ -280,9 +348,10 @@ def sync_one(client, db, pid):
         st["kind"] = pl.kind
         save(DB, db)
     pl = retry(lambda: client.users_playlists(st["kind"]))
-    have = {str(x.id) for x in pl.tracks or []}
+    order = track_ids(pl)
+    ids = [st["done"].get(s["uri"], {}).get("yandex") for s in tracks]
     added = 0
-    for s in (reversed(tracks) if top else tracks):
+    for i, s in enumerate(tracks):
         if s["uri"] in st["done"] or time.time() - tried.get(s["uri"], 0) < 20 * 3600:
             continue
         t = find(client, s)
@@ -290,11 +359,11 @@ def sync_one(client, db, pid):
             tried[s["uri"]] = time.time()
             st["missing"][s["uri"]] = f"{s['artists']} - {s['title']}"
             continue
-        if str(t.id) not in have:
-            pl = insert(client, st["kind"], pl, t, top)
+        if str(t.id) not in order:
+            pl = insert(client, st["kind"], pl, t, order, ids, i)
             time.sleep(1)
-            have.add(str(t.id))
             added += 1
+        ids[i] = str(t.id)
         st["done"][s["uri"]] = {"yandex": str(t.id), "track": label(t)}
         st["missing"].pop(s["uri"], None)
         tried.pop(s["uri"], None)
@@ -332,7 +401,8 @@ def main():
         sys.exit("нет входа в Яндекс: запусти login")
     with open(STATE / "lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        sync(retry(lambda: Client(load(TOKEN, {})["access_token"]).init()))
+        client = retry(lambda: Client(load(TOKEN, {})["access_token"]).init())
+        reorder(client, sys.argv[2]) if cmd == "order" else sync(client)
 
 
 if __name__ == "__main__":

@@ -55,6 +55,8 @@ sudo journalctl -u playlist-web -n 5 -o cat   # здесь будет секре
 ```sh
 sudo systemctl start playlist-sync                   # синхронизировать сейчас
 sudo journalctl -u playlist-sync -n 30 -o cat        # что добавлено и что не нашлось
+sudo systemd-run --pipe -p User=playlist-sync -p StateDirectory=playlist-sync \
+  /opt/playlist-sync/venv/bin/python /opt/playlist-sync/sync.py order liked   # порядок как в Spotify
 python -m unittest discover -s tests                 # тесты подбора треков
 ```
 
@@ -67,5 +69,6 @@ python -m unittest discover -s tests                 # тесты подбора
 ## Ограничения
 
 - Не найденные треки ищутся заново примерно раз в сутки.
+- Новые треки встают на то же место, что в Spotify. Если порядок в самом Spotify поменяли позже, расставь заново командой `order` из раздела выше.
 - Повторы одной песни в плейлисте Spotify переносятся один раз.
 - Локальные файлы и подкасты не переносятся.
